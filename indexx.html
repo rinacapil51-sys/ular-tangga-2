@@ -1,0 +1,849 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Ular Tangga Media Pembelajaran (Refactored)</title>
+    <!-- Memuat Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* Gaya kustom untuk papan permainan */
+        #game-board {
+            display: grid;
+            grid-template-columns: repeat(10, 1fr);
+            grid-template-rows: repeat(10, 1fr);
+            width: 95vw;
+            height: 95vw;
+            max-width: 600px;
+            max-height: 600px;
+            border: 4px solid #374151; /* gray-700 */
+            border-radius: 8px;
+            box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05);
+            position: relative;
+        }
+
+        .cell {
+            width: 100%;
+            height: 100%;
+            position: relative;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-size: clamp(0.6rem, 2vw, 1.2rem);
+            font-weight: bold;
+            color: #374151;
+            border: 1px solid #d1d5db;
+            transition: all 0.5s ease;
+            z-index: 1;
+        }
+
+        /* Efek glow untuk kotak yang ditempati */
+        .cell-active {
+            box-shadow: 0 0 10px 4px #3b82f6; /* Efek glow biru */
+            border-color: #3b82f6;
+            z-index: 20; /* Tampil di atas kotak lain */
+            transform: scale(1.05);
+        }
+
+        .cell span { position: relative; z-index: 5; }
+
+        .token-container {
+            position: absolute;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: center;
+            z-index: 10;
+            padding: 2%;
+            box-sizing: border-box;
+        }
+
+        .player-token {
+            width: 25%;
+            height: 25%;
+            border-radius: 50%;
+            box-shadow: 0 1px 2px rgba(0,0,0,0.5);
+            margin: 1%;
+            flex-shrink: 0;
+            transition: all 0.3s ease-in-out;
+            /* Border konsisten untuk semua warna pion */
+            border: 2px solid rgba(0, 0, 0, 0.3);
+        }
+
+        /* Gaya Kotak Spesial */
+        .snake-start { background-color: #fca5a5 !important; color: #b91c1c !important; }
+        .ladder-start { background-color: #86efac !important; color: #15803d !important; }
+        .bomb-revealed { background-color: #f87171 !important; color: #450a0a !important; font-weight: bold; }
+
+        /* Gaya Layar Overlay */
+        .overlay-screen {
+            background-color: rgba(243, 244, 246, 0.9); /* bg-gray-100/90 */
+            backdrop-filter: blur(5px);
+        }
+
+        /* Gaya Tombol Pilihan Jawaban */
+        .option-btn {
+            display: block; width: 100%; text-align: left; padding: 12px;
+            margin-bottom: 8px; border: 1px solid #d1d5db; border-radius: 8px;
+            background-color: white; transition: all 0.2s ease;
+        }
+        .option-btn:hover:not(:disabled) {
+            background-color: #f3f4f6; border-color: #3b82f6; cursor: pointer;
+        }
+        .option-btn:disabled { opacity: 0.7; }
+        
+        #modal-timer { transition: color 0.5s ease; }
+
+        /* === KEYFRAMES ANIMASI === */
+        @keyframes shake {
+            0%, 100% { transform: translateX(0) scale(1.1); }
+            10%, 30%, 50%, 70%, 90% { transform: translateX(-10px) scale(1.1); }
+            20%, 40%, 60%, 80% { transform: translateX(10px) scale(1.1); }
+        }
+        @keyframes rise {
+            0%, 100% { transform: translateY(0) scale(1); }
+            50% { transform: translateY(-20px) scale(1.2); }
+        }
+        @keyframes explode {
+            0% { transform: scale(1); opacity: 1; }
+            50% { transform: scale(1.5); }
+            100% { transform: scale(2); opacity: 0; }
+        }
+        @keyframes sparkle {
+            0%, 100% { transform: scale(1); filter: brightness(1); }
+            50% { transform: scale(1.2); filter: brightness(1.7); }
+        }
+        
+        /* === GAYA OVERLAY ANIMASI === */
+        #snake-animation.active #snake-icon { animation: shake 0.8s ease-in-out; }
+        #snake-animation.active { background-color: rgba(239, 68, 68, 0.2); }
+        #ladder-animation.active #ladder-icon { animation: rise 1s ease-in-out; }
+        #ladder-animation.active { background-color: rgba(34, 197, 94, 0.2); }
+        #bomb-animation.active #bomb-icon { animation: explode 0.5s ease-out; }
+        #bomb-animation.active { background-color: rgba(249, 115, 22, 0.3); }
+        #gift-animation.active #gift-icon { animation: sparkle 1s ease-in-out; }
+        #gift-animation.active { background-color: rgba(234, 179, 8, 0.2); }
+
+        /* === GAYA EDITOR SOAL === */
+        .editor-input {
+            width: 100%; padding: 8px; margin-bottom: 12px; border: 1px solid #d1d5db;
+            border-radius: 8px; font-size: 1rem;
+        }
+        .editor-label {
+            display: block; text-align: left; font-weight: 600; margin-bottom: 4px; color: #374151;
+        }
+        .question-list-item {
+            background-color: white; padding: 12px; border: 1px solid #e5e7eb;
+            border-radius: 8px; margin-bottom: 8px; display: flex;
+            justify-content: space-between; align-items: center;
+        }
+        .delete-btn {
+            background-color: #ef4444; color: white; border: none; padding: 4px 8px;
+            border-radius: 6px; cursor: pointer; font-weight: bold;
+        }
+        .delete-btn:hover { background-color: #dc2626; }
+    </style>
+</head>
+<body class="bg-gray-100 min-h-screen flex flex-col items-center justify-center p-4 font-sans">
+
+    <!-- === MENU UTAMA === -->
+    <div id="home-screen" class="overlay-screen absolute inset-0 z-50 flex items-center justify-center">
+        <div class="bg-white p-8 rounded-lg shadow-2xl text-center w-full max-w-sm">
+            <h2 class="text-3xl font-bold text-gray-800 mb-8">Ular Tangga Edukasi</h2>
+            <div class="space-y-4">
+                <button id="goto-game-btn" class="w-full px-6 py-4 bg-blue-600 text-white text-xl font-bold rounded-lg shadow-md hover:bg-blue-700 transition-colors">
+                    Mulai Bermain
+                </button>
+                <button id="goto-editor-btn" class="w-full px-6 py-4 bg-gray-600 text-white text-xl font-bold rounded-lg shadow-md hover:bg-gray-700 transition-colors">
+                    Editor Soal Guru
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- === EDITOR SOAL === -->
+    <div id="editor-screen" class="overlay-screen hidden absolute inset-0 z-50 flex items-center justify-center p-4">
+        <div class="bg-white p-8 rounded-lg shadow-2xl w-full max-w-lg">
+            <h2 class="text-3xl font-bold text-gray-800 mb-6 text-center">Editor Soal Guru</h2>
+            <form id="question-form" class="mb-6">
+                <label class="editor-label" for="q-text">Pertanyaan:</label>
+                <input id="q-text" type="text" class="editor-input" placeholder="Tulis pertanyaan di sini..." required>
+                <div class="grid grid-cols-2 gap-4">
+                    <div>
+                        <label class="editor-label" for="q-o0">Pilihan A:</label>
+                        <input id="q-o0" type="text" class="editor-input" required>
+                    </div>
+                    <div>
+                        <label class="editor-label" for="q-o1">Pilihan B:</label>
+                        <input id="q-o1" type="text" class="editor-input" required>
+                    </div>
+                    <div>
+                        <label class="editor-label" for="q-o2">Pilihan C:</label>
+                        <input id="q-o2" type="text" class="editor-input" required>
+                    </div>
+                    <div>
+                        <label class="editor-label" for="q-a">Jawaban Benar:</label>
+                        <select id="q-a" class="editor-input">
+                            <option value="0">Pilihan A</option>
+                            <option value="1">Pilihan B</option>
+                            <option value="2">Pilihan C</option>
+                        </select>
+                    </div>
+                </div>
+                <button type="submit" class="w-full px-6 py-3 bg-green-600 text-white text-lg font-bold rounded-lg shadow-md hover:bg-green-700 transition-colors">
+                    Simpan Soal
+                </button>
+            </form>
+            <h3 class="text-xl font-semibold text-gray-700 mb-2">Daftar Soal Kustom</h3>
+            <div id="custom-question-list" class="bg-gray-200 p-4 rounded-lg max-h-48 overflow-y-auto mb-6">
+                <!-- Soal akan muncul di sini -->
+            </div>
+            <button id="back-to-home-btn" class="w-full px-6 py-3 bg-gray-500 text-white text-lg font-bold rounded-lg shadow-md hover:bg-gray-600 transition-colors">
+                Kembali ke Menu Utama
+            </button>
+        </div>
+    </div>
+
+    <!-- === LAYAR SETUP PEMAIN === -->
+    <div id="setup-screen" class="overlay-screen hidden absolute inset-0 z-50 flex items-center justify-center">
+        <div class="bg-white p-8 rounded-lg shadow-2xl text-center w-full max-w-sm">
+            <h2 class="text-3xl font-bold text-gray-800 mb-6">Pilih Jumlah Pemain</h2>
+            <select id="player-count-select" class="block w-full text-center text-lg p-3 border border-gray-300 rounded-lg mb-6 focus:ring-2 focus:ring-blue-500">
+                <option value="2">2 Pemain</option>
+                <option value="3">3 Pemain</option>
+                <option value="4">4 Pemain</option>
+                <option value="5">5 Pemain</option>
+                <option value="6">6 Pemain</option>
+                <option value="7">7 Pemain</option>
+                <option value="8">8 Pemain</option>
+                <option value="9">9 Pemain</option>
+                <option value="10">10 Pemain</option>
+            </select>
+            <button id="start-game-btn" class="w-full px-6 py-3 bg-blue-600 text-white text-xl font-bold rounded-lg shadow-md hover:bg-blue-700 transition-colors">
+                Mulai Permainan
+            </button>
+        </div>
+    </div>
+
+    <!-- === MODAL PERTANYAAN === -->
+    <div id="question-modal" class="overlay-screen hidden absolute inset-0 z-40 flex items-center justify-center p-4">
+        <div class="bg-white p-8 rounded-lg shadow-2xl w-full max-w-md">
+            <div id="modal-timer" class="text-6xl font-bold text-center text-gray-800 mb-4">60</div>
+            <h3 id="modal-question" class="text-2xl font-semibold text-gray-800 mb-6">Memuat...</h3>
+            <div id="modal-options"></div>
+            <div id="modal-feedback" class="mt-4 text-lg font-medium text-center h-12"></div>
+        </div>
+    </div>
+
+    <!-- === OVERLAY ANIMASI === -->
+    <div id="snake-animation" class="overlay-screen hidden absolute inset-0 z-50 flex items-center justify-center p-4"><div class="text-center"><div id="snake-icon" class="text-9xl">🐍</div><h2 class="text-5xl font-bold text-red-700 mt-4">TERKENA ULAR!</h2></div></div>
+    <div id="ladder-animation" class="overlay-screen hidden absolute inset-0 z-50 flex items-center justify-center p-4"><div class="text-center"><div id="ladder-icon" class="text-9xl">🪜</div><h2 class="text-5xl font-bold text-green-700 mt-4">NAIK TANGGA!</h2></div></div>
+    <div id="bomb-animation" class="overlay-screen hidden absolute inset-0 z-50 flex items-center justify-center p-4"><div class="text-center"><div id="bomb-icon" class="text-9xl">💥</div><h2 class="text-5xl font-bold text-red-900 mt-4">KENA BOM!</h2></div></div>
+    <div id="gift-animation" class="overlay-screen hidden absolute inset-0 z-50 flex items-center justify-center p-4"><div class="text-center"><div id="gift-icon" class="text-9xl">🎁</div><h2 class="text-5xl font-bold text-yellow-700 mt-4">ANDA DAPAT HADIAH!</h2></div></div>
+
+    <!-- === KONTENER GAME UTAMA === -->
+    <div id="game-container" class="w-full max-w-2xl mx-auto hidden">
+        <h1 class="text-3xl md:text-4xl font-bold text-center text-gray-800 mb-4">Ular Tangga Edukasi</h1>
+        <div id="game-info" class="h-14 text-center text-xl font-semibold text-gray-700 bg-white p-3 rounded-lg shadow mb-4 flex items-center justify-center">Memulai permainan...</div>
+        <div id="game-board" class="bg-white"></div>
+        <div class="flex justify-center gap-4 mt-6">
+            <button id="question-btn" class="px-8 py-3 bg-blue-600 text-white text-lg font-bold rounded-lg shadow-md hover:bg-blue-700 transition-colors focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2" disabled>
+                📚 Jawab Pertanyaan
+            </button>
+            <button id="reset-game" class="px-8 py-3 bg-gray-500 text-white text-lg font-bold rounded-lg shadow-md hover:bg-gray-600 transition-colors focus:outline-none focus:ring-2 focus:ring-gray-400 focus:ring-offset-2">
+                Kembali ke Menu
+            </button>
+        </div>
+    </div>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+
+            // --- KONSTANTA DAN VARIABEL STATE UTAMA ---
+            
+            // Variabel State (Pusat data permainan)
+            const state = {
+                players: [],
+                playerCount: 0,
+                currentPlayerIndex: 0,
+                gameRunning: false,
+                bombLocations: [],
+                activeQuestionBank: [],
+                shuffledQuestionBank: [],
+                currentQuestion: null,
+                questionTimerInterval: null,
+                remainingTime: 60,
+                audioContext: null,
+                audioReady: false
+            };
+
+            // Bank Soal Default (Cadangan)
+            const defaultQuestionBank = [
+                { q: "I ___ to the store yesterday.", o: ["go", "went", "gone"], a: 1 },
+                { q: "Lawan kata (antonim) dari 'Happy' adalah...", o: ["Sad", "Glad", "Joyful"], a: 0 },
+                { q: "Bentuk jamak (plural) dari 'Mouse' adalah...", o: ["Mouses", "Mouse", "Mice"], a: 2 },
+                { q: "The book is ___ the table.", o: ["on", "in", "at"], a: 0 },
+                { q: "She is ___ than her brother.", o: ["tall", "taller", "tallest"], a: 1 },
+                { q: "You ___ not steal. (Sebaiknya tidak)", o: ["can", "should", "may"], a: 1 },
+                { q: "I saw ___ apple.", o: ["a", "an", "the"], a: 1 },
+                { q: "Tomorrow, I ___ visit my grandma.", o: ["will", "would", "was"], a: 0 },
+                { q: "Persamaan kata (sinonim) dari 'Big' adalah...", o: ["Small", "Tiny", "Large"], a: 2 },
+                { q: "This book belongs to ___.", o: ["she", "her", "herself"], a: 1 },
+                { q: "Bentuk V3 (Past Participle) dari 'Eat' adalah...", o: ["Ate", "Eaten", "Eating"], a: 1 },
+                { q: "___ is your name?", o: ["What", "Why", "Who"], a: 0 },
+                { q: "He ___ football every weekend.", o: ["play", "plays", "playing"], a: 1 },
+                { q: "Mana ejaan yang benar?", o: ["Receive", "Recieve", "Receve"], a: 0 },
+                { q: "A person who flies a plane is a...", o: ["Doctor", "Pilot", "Driver"], a: 1 },
+                { q: "I live in ___ small apartment.", o: ["a", "an", "the"], a: 0 },
+                { q: "She has ___ her homework.", o: ["do", "did", "done"], a: 2 },
+                { q: "Mount Everest is the ___ mountain.", o: ["high", "higher", "highest"], a: 2 },
+                { q: "Ibukota (capital) dari Inggris (England) adalah...", o: ["New York", "London", "Paris"], a: 1 },
+                { q: "If I were you, I ___ study harder.", o: ["will", "would", "am"], a: 1 }
+            ];
+
+            // Konfigurasi Game
+            const BOARD_SIZE = 100;
+            const snakesAndLadders = {
+                4: 14, 9: 31, 20: 38, 28: 84, 40: 59, 51: 67, 63: 81, 71: 91,
+                17: 7, 54: 34, 62: 19, 64: 60, 87: 24, 93: 73, 95: 75, 98: 79,
+            };
+            const playerColors = [
+                { name: 'Merah', hex: '#ef4444' }, { name: 'Hijau', hex: '#22c55e' },
+                { name: 'Kuning Cerah', hex: '#facc15' }, { name: 'Biru', hex: '#3b82f6' },
+                { name: 'Ungu', hex: '#8b5cf6' }, { name: 'Pink', hex: '#ec4899' },
+                { name: 'Abu-abu', hex: '#9ca3af' }, { name: 'Hitam', hex: '#18181b' },
+                { name: 'Oren Gelap', hex: '#ea580c' }, { name: 'Coklat', hex: '#78350f' }
+            ];
+            
+            // Cache Elemen DOM
+            const dom = {
+                gameBoard: document.getElementById('game-board'),
+                questionBtn: document.getElementById('question-btn'),
+                resetGameBtn: document.getElementById('reset-game'),
+                gameInfo: document.getElementById('game-info'),
+                gameContainer: document.getElementById('game-container'),
+                homeScreen: document.getElementById('home-screen'),
+                editorScreen: document.getElementById('editor-screen'),
+                setupScreen: document.getElementById('setup-screen'),
+                gotoGameBtn: document.getElementById('goto-game-btn'),
+                gotoEditorBtn: document.getElementById('goto-editor-btn'),
+                backToHomeBtn: document.getElementById('back-to-home-btn'),
+                questionForm: document.getElementById('question-form'),
+                customQuestionList: document.getElementById('custom-question-list'),
+                playerCountSelect: document.getElementById('player-count-select'),
+                startGameBtn: document.getElementById('start-game-btn'),
+                questionModal: document.getElementById('question-modal'),
+                modalQuestion: document.getElementById('modal-question'),
+                modalOptions: document.getElementById('modal-options'),
+                modalFeedback: document.getElementById('modal-feedback'),
+                modalTimer: document.getElementById('modal-timer'),
+                overlays: {
+                    snake: document.getElementById('snake-animation'),
+                    ladder: document.getElementById('ladder-animation'),
+                    bomb: document.getElementById('bomb-animation'),
+                    gift: document.getElementById('gift-animation')
+                }
+            };
+
+            // --- BAGIAN AUDIO & ANIMASI ---
+
+            function initializeAudio() {
+                try {
+                    if (!state.audioContext) state.audioContext = new (window.AudioContext || window.webkitAudioContext)();
+                    if (state.audioContext.state === 'suspended') state.audioContext.resume();
+                    state.audioReady = true;
+                } catch (e) { console.error("Gagal inisialisasi Web Audio API:", e); state.audioReady = false; }
+            }
+            
+            function playNote(frequency, startTime, duration) {
+                if (!state.audioReady || !state.audioContext) return;
+                try {
+                    const osc = state.audioContext.createOscillator();
+                    const gain = state.audioContext.createGain();
+                    osc.connect(gain); gain.connect(state.audioContext.destination);
+                    osc.type = 'triangle'; 
+                    osc.frequency.setValueAtTime(frequency, state.audioContext.currentTime + startTime);
+                    gain.gain.setValueAtTime(0, state.audioContext.currentTime + startTime);
+                    gain.gain.linearRampToValueAtTime(0.5, state.audioContext.currentTime + startTime + 0.01); 
+                    gain.gain.linearRampToValueAtTime(0, state.audioContext.currentTime + startTime + duration); 
+                    osc.start(state.audioContext.currentTime + startTime);
+                    osc.stop(state.audioContext.currentTime + startTime + duration);
+                } catch(e) { console.error("Audio error:", e); }
+            }
+            
+            function playSnakeSound() { playNote(300, 0, 0.1); playNote(250, 0.1, 0.1); playNote(200, 0.2, 0.1); }
+            function playLadderSound() { playNote(200, 0, 0.1); playNote(250, 0.1, 0.1); playNote(300, 0.2, 0.1); }
+            function playBombSound() { playNote(100, 0, 0.3); playNote(105, 0, 0.3); }
+            function playGiftSound() { playNote(523, 0, 0.1); playNote(783, 0.15, 0.1); }
+
+            // Helper Animasi baru
+            async function playAnimation(overlay, soundFunction, duration = 2000) {
+                soundFunction();
+                overlay.classList.remove('hidden');
+                overlay.classList.add('active');
+                await new Promise(resolve => setTimeout(resolve, duration)); // Tunggu animasi selesai
+                overlay.classList.add('hidden');
+                overlay.classList.remove('active');
+            }
+            
+            // --- BAGIAN RENDER (TAMPILAN) ---
+
+            function createBoard() {
+                dom.gameBoard.innerHTML = ''; 
+                let allCells = [];
+                for (let i = 0; i < 10; i++) {
+                    let row = [];
+                    for (let j = 0; j < 10; j++) row.push((i * 10) + j + 1);
+                    if (i % 2 === 1) row.reverse();
+                    allCells.push(row);
+                }
+                allCells.reverse();
+                allCells.flat().forEach(num => {
+                    const cell = document.createElement('div');
+                    cell.className = 'cell';
+                    cell.dataset.number = num;
+                    const numSpan = document.createElement('span');
+                    numSpan.textContent = num;
+                    cell.appendChild(numSpan);
+                    const row = Math.floor((num - 1) / 10);
+                    cell.classList.add((num + row) % 2 === 0 ? 'bg-emerald-50' : 'bg-emerald-100');
+                    if (snakesAndLadders[num]) {
+                        cell.classList.add(snakesAndLadders[num] > num ? 'ladder-start' : 'snake-start');
+                        numSpan.innerHTML += snakesAndLadders[num] > num ? ' 🪜' : ' 🐍';
+                    }
+                    dom.gameBoard.appendChild(cell);
+                });
+            }
+
+            function drawAllPlayers() {
+                document.querySelectorAll('.cell-active').forEach(c => c.classList.remove('cell-active'));
+                document.querySelectorAll('.token-container').forEach(tc => tc.remove());
+                
+                const occupiedCells = [...new Set(state.players.map(p => p.position))];
+                
+                occupiedCells.forEach(pos => {
+                    const cell = document.querySelector(`[data-number="${pos}"]`);
+                    if (!cell) return;
+                    
+                    const tokenContainer = document.createElement('div');
+                    tokenContainer.className = 'token-container';
+                    
+                    const playersInThisCell = state.players.filter(p => p.position === pos);
+                    playersInThisCell.forEach(player => {
+                        const token = document.createElement('div');
+                        token.className = 'player-token';
+                        token.style.backgroundColor = player.color;
+                        token.title = `Pemain ${player.id} (${player.colorName})`;
+                        token.style.border = '2px solid rgba(0, 0, 0, 0.3)';
+                        tokenContainer.appendChild(token);
+                    });
+                    
+                    cell.appendChild(tokenContainer);
+                    cell.classList.add('cell-active');
+                });
+            }
+
+            function revealBombs() {
+                state.bombLocations.forEach(pos => {
+                    const cell = document.querySelector(`[data-number="${pos}"]`);
+                    if (cell && !cell.classList.contains('bomb-revealed')) {
+                        cell.classList.add('bomb-revealed');
+                        const span = cell.querySelector('span');
+                        if(span) span.innerHTML += ' 💣';
+                    }
+                });
+            }
+
+            // --- BAGIAN LOGIKA INTI GAME (DIREFAKTOR) ---
+
+            // Fungsi baru untuk menangani semua perpindahan dan logika giliran
+            async function processMove(steps) {
+                const currentPlayer = state.players[state.currentPlayerIndex];
+                
+                // 1. Kasus: Salah / Waktu Habis
+                if (steps === 0) {
+                    dom.gameInfo.innerHTML = `Pemain ${currentPlayer.id} salah/waktu habis. <strong>Tidak maju</strong>.`;
+                    nextTurn();
+                    return;
+                }
+
+                // 2. Hitung posisi
+                dom.gameInfo.innerHTML = `Pemain ${currentPlayer.id} benar! Maju <strong>${steps}</strong> langkah.`;
+                let newPosition = currentPlayer.position + steps;
+                if (newPosition > 100) newPosition = 100;
+
+                // 3. Cek Bom
+                if (state.bombLocations.includes(newPosition)) {
+                    await playAnimation(dom.overlays.bomb, playBombSound, 2000);
+                    dom.gameInfo.innerHTML = `<strong>BOOM! 💥 Pemain ${currentPlayer.id} kembali ke 1.</strong>`;
+                    currentPlayer.position = 1; 
+                    currentPlayer.correctAnswerStreak = 0; 
+                    drawAllPlayers();
+                    nextTurn();
+                    return; 
+                }
+
+                // 4. Pindahkan Pemain (Sementara)
+                currentPlayer.position = newPosition; 
+                drawAllPlayers();
+                
+                // 5. Cek Kemenangan
+                if (currentPlayer.position === 100) {
+                    dom.gameInfo.innerHTML += ` - <strong>Selamat! Pemain ${currentPlayer.id} Menang!</strong> 🎉`;
+                    state.gameRunning = false;
+                    dom.questionBtn.disabled = true;
+                    return;
+                }
+
+                // 6. Cek Ular / Tangga
+                const specialMove = snakesAndLadders[currentPlayer.position];
+                if (specialMove) {
+                    const isLadder = specialMove > currentPlayer.position;
+                    const type = isLadder ? 'Tangga' : 'Ular';
+                    
+                    if (isLadder) {
+                        await playAnimation(dom.overlays.ladder, playLadderSound, 2000);
+                    } else {
+                        currentPlayer.correctAnswerStreak = 0; // Reset streak
+                        await playAnimation(dom.overlays.snake, playSnakeSound, 2000);
+                    }
+                    
+                    dom.gameInfo.innerHTML = `Pemain ${currentPlayer.id} pindah ke <strong>${specialMove}</strong> (via ${type})`;
+                    currentPlayer.position = specialMove;
+                    drawAllPlayers();
+                    nextTurn();
+                    return;
+                }
+                
+                // 7. Jika tidak ada apa-apa (langkah normal)
+                nextTurn();
+            }
+
+            // Fungsi baru untuk menangani hadiah (dibuat async)
+            async function awardRandomGift(currentPlayer, originalSteps) {
+                await playAnimation(dom.overlays.gift, playGiftSound, 2000);
+                
+                const giftId = Math.floor(Math.random() * 5) + 1;
+                let message = ""; 
+                let finalSteps = originalSteps;
+
+                switch (giftId) {
+                    case 1: 
+                        message = "Hadiah: Dorong Mundur! Semua musuh mundur 6 langkah!";
+                        state.players.forEach(p => { if (p.id !== currentPlayer.id) p.position = Math.max(1, p.position - 6); });
+                        drawAllPlayers(); // Perbarui papan setelah musuh didorong
+                        break;
+                    case 2: 
+                        message = "Hadiah: Giliran Ekstra! Anda akan bermain lagi.";
+                        currentPlayer.hasExtraTurn = true; 
+                        break;
+                    case 3: 
+                        message = "Hadiah: Lompatan! Anda maju 10 langkah ekstra!";
+                        finalSteps += 10; 
+                        break;
+                    case 4: 
+                        message = "Hadiah: Detektor Bom! Semua bom di papan terlihat!";
+                        revealBombs(); 
+                        break;
+                    case 5: 
+                        message = "Hadiah: Tukar Posisi!";
+                        const opponents = state.players.filter(p => p.id !== currentPlayer.id);
+                        if (opponents.length > 0) {
+                            let maxPos = 0; let targetOpponent = null;
+                            opponents.forEach(p => { if (p.position > maxPos) { maxPos = p.position; targetOpponent = p; } });
+                            
+                            if (targetOpponent && targetOpponent.position > (currentPlayer.position + originalSteps)) {
+                                message = `Hadiah: Tukar posisi dengan Pemain ${targetOpponent.id}!`;
+                                let tempPos = currentPlayer.position + originalSteps; 
+                                currentPlayer.position = targetOpponent.position; 
+                                targetOpponent.position = tempPos; 
+                                finalSteps = 0; // Langkah dibatalkan karena sudah tukar
+                            } else { 
+                                message = "Hadiah: Tukar Posisi... tapi tidak ada musuh di depanmu.";
+                            }
+                        }
+                        break;
+                }
+                dom.gameInfo.innerHTML = `<strong>${message}</strong>`;
+                await new Promise(resolve => setTimeout(resolve, 2000)); // Waktu untuk membaca pesan
+                
+                // Panggil processMove dengan langkah akhir (bisa 0, 10, atau normal)
+                await processMove(finalSteps);
+            }
+
+            // Fungsi baru (async) untuk alur jawaban
+            async function checkAnswer(event) {
+                clearInterval(state.questionTimerInterval);
+                const selectedIndex = parseInt(event.target.dataset.index);
+                const correctIndex = state.currentQuestion.a;
+                let stepsToMove = 0;
+                let gotReward = false;
+                const currentPlayer = state.players[state.currentPlayerIndex];
+                
+                dom.modalOptions.querySelectorAll('button').forEach(btn => btn.disabled = true);
+
+                if (selectedIndex === correctIndex) {
+                    stepsToMove = calculateSteps(state.remainingTime);
+                    currentPlayer.correctAnswerStreak++; 
+                    dom.modalFeedback.textContent = `BENAR! 👍 Anda maju ${stepsToMove} langkah.`;
+                    
+                    if (currentPlayer.correctAnswerStreak === 5) {
+                        gotReward = true; 
+                        dom.modalFeedback.innerHTML += "<br><strong>5 BERUNTUN! Anda dapat hadiah!</strong>";
+                        currentPlayer.correctAnswerStreak = 0; 
+                    }
+                } else {
+                    stepsToMove = 0; 
+                    currentPlayer.correctAnswerStreak = 0; 
+                    dom.modalFeedback.textContent = `SALAH! 👎 Jawaban: ${state.currentQuestion.o[correctIndex]}.`;
+                    dom.modalFeedback.style.color = 'red';
+                }
+
+                await new Promise(resolve => setTimeout(resolve, 2000)); // Tunggu 2 detik untuk baca feedback
+                dom.questionModal.classList.add('hidden');
+                
+                if (gotReward) {
+                    // Jika dapat hadiah, panggil fungsi hadiah (yang akan memanggil processMove)
+                    await awardRandomGift(currentPlayer, stepsToMove);
+                } else {
+                    // Jika tidak, langsung panggil processMove
+                    await processMove(stepsToMove);
+                }
+            }
+
+            function nextTurn() {
+                if (!state.gameRunning) return;
+
+                const currentPlayer = state.players[state.currentPlayerIndex];
+                if (currentPlayer.hasExtraTurn) {
+                    currentPlayer.hasExtraTurn = false; 
+                    dom.gameInfo.innerHTML = `Giliran Ekstra untuk <strong>Pemain ${currentPlayer.id}</strong>! Jawab pertanyaan!`;
+                    dom.questionBtn.disabled = false;
+                } else {
+                    state.currentPlayerIndex = (state.currentPlayerIndex + 1) % state.playerCount;
+                    const nextPlayer = state.players[state.currentPlayerIndex];
+                    dom.gameInfo.innerHTML = `Giliran <strong>Pemain ${nextPlayer.id}</strong> (<span style="color:${nextPlayer.color}">${nextPlayer.colorName}</span>)! Jawab pertanyaan!`;
+                    dom.questionBtn.disabled = false;
+                }
+            }
+
+            function calculateSteps(timeLeft) {
+                if (timeLeft >= 51) return 6; if (timeLeft >= 41) return 5;
+                if (timeLeft >= 31) return 4; if (timeLeft >= 21) return 3;
+                if (timeLeft >= 11) return 2; if (timeLeft >= 1)  return 1;
+                return 0;
+            }
+
+            function handleTimeUp() {
+                clearInterval(state.questionTimerInterval);
+                dom.modalOptions.querySelectorAll('button').forEach(btn => btn.disabled = true); 
+                dom.modalFeedback.textContent = "WAKTU HABIS! ⌛ Anda tidak maju.";
+                dom.modalFeedback.style.color = 'red';
+                state.players[state.currentPlayerIndex].correctAnswerStreak = 0;
+                // Tidak perlu `await` di sini, langsung panggil processMove(0) setelah 2 detik
+                setTimeout(() => { 
+                    dom.questionModal.classList.add('hidden'); 
+                    processMove(0); // processMove akan menangani nextTurn
+                }, 2000);
+            }
+
+            function showQuestion() {
+                if (!state.gameRunning) return;
+                dom.questionBtn.disabled = true;
+                
+                if (state.shuffledQuestionBank.length === 0) {
+                    if(state.activeQuestionBank.length === 0) {
+                        alert("Error: Tidak ada soal untuk dimainkan. Masukkan soal di Editor Soal.");
+                        showScreen('home-screen');
+                        return;
+                    }
+                    state.shuffledQuestionBank = [...state.activeQuestionBank].sort(() => Math.random() - 0.5);
+                }
+                
+                state.currentQuestion = state.shuffledQuestionBank.pop();
+                dom.modalQuestion.textContent = state.currentQuestion.q;
+                dom.modalOptions.innerHTML = '';
+                
+                state.currentQuestion.o.forEach((option, index) => {
+                    const optionButton = document.createElement('button');
+                    optionButton.className = 'option-btn';
+                    optionButton.textContent = `${String.fromCharCode(65 + index)}. ${option}`;
+                    optionButton.dataset.index = index;
+                    optionButton.addEventListener('click', checkAnswer);
+                    dom.modalOptions.appendChild(optionButton);
+                });
+                
+                dom.modalFeedback.textContent = '';
+                state.remainingTime = 60; 
+                dom.modalTimer.textContent = state.remainingTime;
+                dom.modalTimer.style.color = '#1f2937'; 
+                
+                clearInterval(state.questionTimerInterval); 
+                state.questionTimerInterval = setInterval(() => {
+                    state.remainingTime--; 
+                    dom.modalTimer.textContent = state.remainingTime;
+                    if (state.remainingTime <= 10) dom.modalTimer.style.color = '#dc2626'; 
+                    if (state.remainingTime <= 0) handleTimeUp(); 
+                }, 1000); 
+                
+                dom.questionModal.classList.remove('hidden');
+            }
+            
+            // --- BAGIAN EDITOR SOAL (localStorage) ---
+            
+            function showScreen(screenId) {
+                dom.homeScreen.classList.add('hidden');
+                dom.editorScreen.classList.add('hidden');
+                dom.setupScreen.classList.add('hidden');
+                dom.gameContainer.classList.add('hidden');
+                const screen = document.getElementById(screenId);
+                if (screen) screen.classList.remove('hidden');
+            }
+            function loadCustomBank() {
+                try {
+                    const bank = JSON.parse(localStorage.getItem('customQuestionBank'));
+                    return Array.isArray(bank) ? bank : [];
+                } catch (e) { return []; }
+            }
+            function saveCustomBank(bank) {
+                localStorage.setItem('customQuestionBank', JSON.stringify(bank));
+            }
+            function renderEditorList() {
+                const bank = loadCustomBank();
+                dom.customQuestionList.innerHTML = ''; 
+                if (bank.length === 0) {
+                    dom.customQuestionList.innerHTML = '<p class="text-gray-500 text-center">Belum ada soal kustom.</p>';
+                    return;
+                }
+                bank.forEach((item, index) => {
+                    const el = document.createElement('div');
+                    el.className = 'question-list-item';
+                    el.innerHTML = `
+                        <span class="truncate pr-4">${index + 1}. ${item.q} (Benar: ${item.o[item.a]})</span>
+                        <button class="delete-btn" data-index="${index}">X</button>
+                    `;
+                    dom.customQuestionList.appendChild(el);
+                });
+            }
+            function handleFormSubmit(e) {
+                e.preventDefault();
+                const newQuestion = {
+                    q: document.getElementById('q-text').value,
+                    o: [
+                        document.getElementById('q-o0').value,
+                        document.getElementById('q-o1').value,
+                        document.getElementById('q-o2').value
+                    ],
+                    a: parseInt(document.getElementById('q-a').value)
+                };
+                const bank = loadCustomBank();
+                bank.push(newQuestion);
+                saveCustomBank(bank);
+                renderEditorList(); 
+                dom.questionForm.reset(); 
+            }
+            function handleDeleteQuestion(e) {
+                if (e.target.classList.contains('delete-btn')) {
+                    const index = parseInt(e.target.dataset.index);
+                    const bank = loadCustomBank();
+                    bank.splice(index, 1); 
+                    saveCustomBank(bank);
+                    renderEditorList(); 
+                }
+            }
+            
+            // --- BAGIAN INISIALISASI GAME ---
+            
+            function startGame(selectedPlayerCount) {
+                // Reset state
+                state.playerCount = selectedPlayerCount;
+                state.players = [];
+                state.bombLocations = [];
+                state.activeQuestionBank = [];
+                state.shuffledQuestionBank = [];
+                state.currentPlayerIndex = 0;
+                
+                for (let i = 0; i < state.playerCount; i++) {
+                    state.players.push({
+                        id: i + 1, position: 1, color: playerColors[i].hex, 
+                        colorName: playerColors[i].name, correctAnswerStreak: 0, hasExtraTurn: false 
+                    });
+                }
+                
+                const customBank = loadCustomBank();
+                if (customBank.length > 0) {
+                    state.activeQuestionBank = customBank;
+                    dom.gameInfo.innerHTML = "Memuat soal kustom...";
+                    if (customBank.length < 5) {
+                        alert("Peringatan: Jumlah soal kustom Anda (" + customBank.length + ") kurang dari 5. Fitur 'Hadiah Beruntun' mungkin tidak bekerja optimal.");
+                    }
+                } else {
+                    state.activeQuestionBank = defaultQuestionBank;
+                    dom.gameInfo.innerHTML = "Soal kustom tidak ada. Memuat soal default...";
+                }
+                
+                state.shuffledQuestionBank = [...state.activeQuestionBank].sort(() => Math.random() - 0.5);
+                
+                const specialSquares = [...Object.keys(snakesAndLadders).map(Number), ...Object.values(snakesAndLadders)];
+                const forbiddenSquares = [1, 100, ...specialSquares];
+                while (state.bombLocations.length < 5) {
+                    let randPos = Math.floor(Math.random() * 98) + 2; // 2-99
+                    if (!forbiddenSquares.includes(randPos) && !state.bombLocations.includes(randPos)) {
+                        state.bombLocations.push(randPos);
+                    }
+                }
+                console.log("Posisi bom (tersembunyi):", state.bombLocations); 
+
+                showScreen('game-container');
+                createBoard(); 
+                drawAllPlayers();
+                
+                state.gameRunning = true;
+                const firstPlayer = state.players[0];
+                setTimeout(() => {
+                    dom.gameInfo.innerHTML = `Giliran <strong>Pemain ${firstPlayer.id}</strong> (<span style="color:${firstPlayer.color}">${firstPlayer.colorName}</span>)! Jawab pertanyaan!`;
+                    dom.questionBtn.disabled = false;
+                }, 1500); 
+            }
+
+            function initGame() {
+                showScreen('home-screen');
+                
+                dom.gotoGameBtn.addEventListener('click', () => {
+                    showScreen('setup-screen');
+                });
+                
+                dom.gotoEditorBtn.addEventListener('click', () => {
+                    renderEditorList(); 
+                    showScreen('editor-screen');
+                });
+                
+                dom.backToHomeBtn.addEventListener('click', () => {
+                    showScreen('home-screen');
+                });
+                
+                dom.startGameBtn.addEventListener('click', () => {
+                    const count = parseInt(dom.playerCountSelect.value);
+                    initializeAudio(); 
+                    startGame(count);
+                });
+                
+                dom.resetGameBtn.addEventListener('click', () => {
+                    state.gameRunning = false;
+                    dom.questionBtn.disabled = true;
+                    showScreen('home-screen');
+                });
+                
+                dom.questionBtn.addEventListener('click', showQuestion);
+                dom.questionForm.addEventListener('submit', handleFormSubmit);
+                dom.customQuestionList.addEventListener('click', handleDeleteQuestion);
+            }
+
+            // --- MULAI PERMAINAN ---
+            initGame();
+        });
+    </script>
+</body>
+</html>
